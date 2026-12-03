@@ -1,0 +1,196 @@
+<?xml version="1.0" encoding="utf-8"?>
+<klayout-macro>
+ <description>Theme Toggler</description>
+ <version>1.0</version>
+ <category/>
+ <prolog/>
+ <epilog/>
+ <doc/>
+ <autorun>false</autorun>
+ <autorun-early>false</autorun-early>
+ <priority>0</priority>
+ <shortcut/>
+ <show-in-menu>true</show-in-menu>
+ <group-name/>
+ <menu-path>yacine_menu&gt;end("Y_Macros").end</menu-path>
+ <interpreter>ruby</interpreter>
+ <dsl-interpreter-name/>
+ <text># Theme selection dialog for KLayout
+class ThemeSelectionDialog &lt; RBA::QDialog
+    
+  def initialize(parent = nil)
+    super(parent)
+    
+    setWindowTitle("Select Theme")
+    setModal(true)
+    resize(300, 150)
+    
+    # Main layout
+    layout = RBA::QVBoxLayout::new(self)
+    
+    # Label
+    label = RBA::QLabel::new("Choose your preferred theme:")
+    layout.addWidget(label)
+    
+    # Button group for themes
+    button_group = RBA::QButtonGroup::new(self)
+    
+    # Theme buttons layout
+    theme_layout = RBA::QVBoxLayout::new
+    
+    # Dark mode button
+    @dark_button = RBA::QRadioButton::new("Dark Mode")
+    @dark_button.setChecked(true) if current_theme_is_dark?
+    button_group.addButton(@dark_button)
+    theme_layout.addWidget(@dark_button)
+    
+    # Light mode button
+    @light_button = RBA::QRadioButton::new("Light Mode")
+    @light_button.setChecked(true) if current_theme_is_light?
+    button_group.addButton(@light_button)
+    theme_layout.addWidget(@light_button)
+    
+    layout.addLayout(theme_layout)
+    
+    # Spacer
+    layout.addStretch
+    
+    # Action buttons
+    button_layout = RBA::QHBoxLayout::new
+    
+    apply_button = RBA::QPushButton::new("Apply")
+    # FIX: Use the .clicked method with a block
+    apply_button.clicked { apply_theme }
+    button_layout.addWidget(apply_button)
+    
+    ok_button = RBA::QPushButton::new("OK")
+    # FIX: Use the .clicked method with a block
+    ok_button.clicked do 
+      apply_theme
+      accept 
+    end
+    button_layout.addWidget(ok_button)
+    
+    cancel_button = RBA::QPushButton::new("Cancel")
+    # FIX: Use the .clicked method with a block
+    cancel_button.clicked { reject }
+    button_layout.addWidget(cancel_button)
+    
+    layout.addLayout(button_layout)
+  end
+  
+  def apply_theme
+    if @dark_button.isChecked
+      apply_dark_theme
+    elsif @light_button.isChecked
+      apply_light_theme
+    end
+  end
+  
+  def apply_dark_theme
+    palette = RBA::QPalette::new
+    bg_color        = RBA::QColor::new("#101010")
+    palette.setColorGroup(RBA::QPalette::Active, 
+      RBA::QBrush::new(RBA::QColor::new("#f0f0f0")),   # windowText
+      RBA::QBrush::new(RBA::QColor::new("#303030")),   # button
+      RBA::QBrush::new(RBA::QColor::new("#505050")),   # light
+      RBA::QBrush::new(RBA::QColor::new("#707070")),   # dark
+      RBA::QBrush::new(RBA::QColor::new("#909090")),   # mid
+      RBA::QBrush::new(RBA::QColor::new("#e0e0e0")),   # text
+      RBA::QBrush::new(RBA::QColor::new("#909090")),   # brightText
+      RBA::QBrush::new(RBA::QColor::new("#202020")),   # base
+      RBA::QBrush::new(RBA::QColor::new("#101010")),   # window
+    ) 
+    
+    palette.setColorGroup(RBA::QPalette::Inactive, 
+      RBA::QBrush::new(RBA::QColor::new("#f0f0f0")),   # windowText
+      RBA::QBrush::new(RBA::QColor::new("#303030")),   # button
+      RBA::QBrush::new(RBA::QColor::new("#505050")),   # light
+      RBA::QBrush::new(RBA::QColor::new("#707070")),   # dark
+      RBA::QBrush::new(RBA::QColor::new("#909090")),   # mid
+      RBA::QBrush::new(RBA::QColor::new("#e0e0e0")),   # text
+      RBA::QBrush::new(RBA::QColor::new("#909090")),   # brightText
+      RBA::QBrush::new(RBA::QColor::new("#202020")),   # base
+      RBA::QBrush::new(RBA::QColor::new("#101010")),   # window
+    ) 
+    
+    palette.setColorGroup(RBA::QPalette::Disabled, 
+      RBA::QBrush::new(RBA::QColor::new("#808080")),   # windowText
+      RBA::QBrush::new(RBA::QColor::new("#303030")),   # button
+      RBA::QBrush::new(RBA::QColor::new("#505050")),   # light
+      RBA::QBrush::new(RBA::QColor::new("#606060")),   # dark
+      RBA::QBrush::new(RBA::QColor::new("#686868")),   # mid
+      RBA::QBrush::new(RBA::QColor::new("#707070")),   # text
+      RBA::QBrush::new(RBA::QColor::new("#686868")),   # brightText
+      RBA::QBrush::new(RBA::QColor::new("#202020")),   # base
+      RBA::QBrush::new(RBA::QColor::new("#101010")),   # window
+    ) 
+    
+    palette.setColor(RBA::QPalette::Window, bg_color)
+    palette.setColor(RBA::QPalette::Base, bg_color)
+    RBA::Application.instance.set_config("background-color", "#101010")
+    
+    RBA::QApplication::setPalette(palette)
+  end
+  
+  def apply_light_theme
+    palette = RBA::QPalette::new
+    bg_color        = RBA::QColor::new("#f5f5f5")
+    palette.setColorGroup(RBA::QPalette::Active, 
+      RBA::QBrush::new(RBA::QColor::new("#2c2c2c")),   # windowText
+      RBA::QBrush::new(RBA::QColor::new("#f0f0f0")),   # button
+      RBA::QBrush::new(RBA::QColor::new("#ffffff")),   # light
+      RBA::QBrush::new(RBA::QColor::new("#d0d0d0")),   # dark
+      RBA::QBrush::new(RBA::QColor::new("#e0e0e0")),   # mid
+      RBA::QBrush::new(RBA::QColor::new("#1a1a1a")),   # text
+      RBA::QBrush::new(RBA::QColor::new("#0078d4")),   # brightText
+      RBA::QBrush::new(RBA::QColor::new("#ffffff")),   # base
+      RBA::QBrush::new(RBA::QColor::new("#f5f5f5")),   # window
+    ) 
+    
+    palette.setColorGroup(RBA::QPalette::Inactive, 
+      RBA::QBrush::new(RBA::QColor::new("#707070")),   # windowText
+      RBA::QBrush::new(RBA::QColor::new("#f0f0f0")),   # button
+      RBA::QBrush::new(RBA::QColor::new("#ffffff")),   # light
+      RBA::QBrush::new(RBA::QColor::new("#d0d0d0")),   # dark
+      RBA::QBrush::new(RBA::QColor::new("#e0e0e0")),   # mid
+      RBA::QBrush::new(RBA::QColor::new("#606060")),   # text
+      RBA::QBrush::new(RBA::QColor::new("#0078d4")),   # brightText
+      RBA::QBrush::new(RBA::QColor::new("#ffffff")),   # base
+      RBA::QBrush::new(RBA::QColor::new("#f5f5f5")),   # window
+    ) 
+    
+    palette.setColorGroup(RBA::QPalette::Disabled, 
+      RBA::QBrush::new(RBA::QColor::new("#b0b0b0")),   # windowText
+      RBA::QBrush::new(RBA::QColor::new("#e8e8e8")),   # button
+      RBA::QBrush::new(RBA::QColor::new("#ffffff")),   # light
+      RBA::QBrush::new(RBA::QColor::new("#d0d0d0")),   # dark
+      RBA::QBrush::new(RBA::QColor::new("#d8d8d8")),   # mid
+      RBA::QBrush::new(RBA::QColor::new("#b0b0b0")),   # text
+      RBA::QBrush::new(RBA::QColor::new("#808080")),   # brightText
+      RBA::QBrush::new(RBA::QColor::new("#f5f5f5")),   # base
+      RBA::QBrush::new(RBA::QColor::new("#fafafa")),   # window
+    ) 
+    palette.setColor(RBA::QPalette::Window, bg_color)
+    palette.setColor(RBA::QPalette::Base, bg_color)
+    RBA::Application.instance.set_config("background-color", "#f5f5f5")
+    
+    RBA::QApplication::setPalette(palette)
+  end
+  
+  def current_theme_is_dark?
+    # Simple heuristic: check if window background is dark
+    window_color = RBA::QApplication::palette.color(RBA::QPalette::Window)
+    brightness = (window_color.red * 299 + window_color.green * 587 + window_color.blue * 114) / 1000
+    brightness &lt; 128
+  end
+  
+  def current_theme_is_light?
+    !current_theme_is_dark?
+  end
+end
+
+# Show the theme selection dialog
+dialog = ThemeSelectionDialog.new(RBA::Application::instance.main_window)
+dialog.exec</text>
+</klayout-macro>

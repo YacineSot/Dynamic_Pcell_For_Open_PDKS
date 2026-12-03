@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<klayout-macro>
+ <description/>
+ <version/>
+ <category/>
+ <prolog/>
+ <epilog/>
+ <doc/>
+ <autorun>false</autorun>
+ <autorun-early>false</autorun-early>
+ <priority>0</priority>
+ <shortcut/>
+ <show-in-menu>false</show-in-menu>
+ <group-name/>
+ <menu-path/>
+ <interpreter>ruby</interpreter>
+ <dsl-interpreter-name/>
+ <text>module MyMacro
+ 
+  include RBA
+
+# Remove all text shapes on Metal layers (1-5) from subcells, keep only topcell texts
+# Usage: In KLayout, open the layout and run this script (Macro &gt; Run)
+
+app = RBA::Application.instance
+mw = app.main_window
+lv = mw.current_view
+
+if lv.nil?
+  RBA::MessageBox::info("Error", "No layout view open", RBA::MessageBox::btn_ok)
+  exit
+end
+
+layout = lv.active_cellview.layout
+top_cell = lv.active_cellview.cell
+top_cell_name = top_cell.name
+
+# Get layer indices for Metal 1 through 5
+metal_layers = []
+
+[8, 10, 30, 50, 67].each do |layer_num|
+  # Assuming standard layer mapping: Metal 1 = layer 1, datatype 0
+  # Adjust datatype if your metal layers use different datatypes
+  layer_index = layout.layer(layer_num, 2)  # Metal layer with datatype 0
+  # Alternative if layers have specific numbers:
+  # layer_index = layout.layer(layer_num, 0)
+  metal_layers &lt;&lt; layer_index if layer_index
+end
+
+# Helper function to recursively process cells
+def self.process_cell(cell, layout, metal_layers, top_cell_name, current_path = "")
+  cell_name = cell.name
+  #puts cell_name
+  #return
+  metal_layers.each do |layer_index|
+    shapes = cell.shapes(layer_index)
+    # Collect shapes to delete (can't delete while iterating)
+    to_delete = []
+    
+    shapes.each do |shape|
+      if shape.is_text?
+        puts "found text in #{cell_name}"
+        # If this is not the top cell, mark for deletion
+        if cell_name != top_cell_name
+          to_delete &lt;&lt; shape
+          puts "Deleting text '#{shape.text.string}' from cell '#{cell_name}' on layer #{layer_index}"
+        else
+          puts "Keeping text '#{shape.text.string}' in top cell '#{cell_name}'"
+        end
+      end
+    end
+    
+    # Delete marked shapes
+    to_delete.each do |shape|
+      shapes.erase(shape)
+    end
+  end
+  
+  # Recursively process subcells
+  cell.each_child_cell do |child_cell_index|
+    child_cell = cell.layout().cell(child_cell_index)
+    process_cell(child_cell, layout, metal_layers, top_cell_name, current_path + "/" + child_cell.name)
+  end
+end
+
+# Start processing from top cell
+puts "Starting to clean pin texts from Metal layers 1-5..."
+process_cell(top_cell, layout, metal_layers, top_cell_name)
+
+# Refresh the view to show changes
+lv.add_missing_layers
+lv.clear_markers
+lv.update_content
+
+puts "Complete", "Pin texts removed from subcells.\nOnly top cell texts remain."
+
+end
+</text>
+</klayout-macro>

@@ -1,0 +1,336 @@
+<?xml version="1.0" encoding="utf-8"?>
+<klayout-macro>
+ <description>Auto Insert Power VIAS</description>
+ <version>1.0</version>
+ <category/>
+ <prolog/>
+ <epilog/>
+ <doc/>
+ <autorun>false</autorun>
+ <autorun-early>false</autorun-early>
+ <priority>0</priority>
+ <shortcut/>
+ <show-in-menu>true</show-in-menu>
+ <group-name/>
+ <menu-path>yacine_menu&gt;end("Y_Macros").end</menu-path>
+ <interpreter>ruby</interpreter>
+ <dsl-interpreter-name/>
+ <text>module ViaAutoInserter
+  include RBA
+
+  # Configuration
+  TARGET_LABEL   = "VDD" 
+  PCELL_NAME     = "via_stack"
+
+  def self.encode_pcell_string(str)
+    str.to_s.encode('UTF-8')
+  end
+
+  def self.get_layer_region(cell, layer_index)
+    region = RBA::Region.new
+    return region if layer_index.nil?
+
+    iter = cell.begin_shapes_rec(layer_index)
+    region.insert(iter)
+    region.merge
+    region
+  end
+  
+  def self.get_labeled_region(cell, layout, layer, label_name)
+    points = RBA::Region.new
+    layer_infos = layout.layer_infos.select { |li| li.layer == layer }
+    
+    layer_infos.each do |li|
+      layer_idx = layout.layer(li)
+      iter = cell.begin_shapes_rec(layer_idx)
+      while !iter.at_end?
+        if iter.shape.is_text? &amp;&amp; iter.shape.text.string == label_name
+          t = iter.trans 
+          local_pt = RBA::Point.new(iter.shape.text.x, iter.shape.text.y)
+          top_pt = t.trans(local_pt)
+          
+          points.insert(RBA::Box.new(top_pt.x-1, top_pt.y-1, top_pt.x+1, top_pt.y+1))
+        end
+        iter.next
+      end
+    end
+
+    metal_drawing_idx = layout.layer(layer, 0)
+    metal_drawing = get_layer_region(cell, metal_drawing_idx)
+
+    # Return polygons that physically touch the text label
+    metal_drawing.select_interacting(points)
+  end
+
+  # FIX: Ensure float division to prevent Ruby integer truncation errors
+  def self.fix_grid(val, grid = 0.01)
+    (val / grid.to_f).round * grid
+  end
+
+  def self.run_insertion(label_name)
+    app = RBA::Application.instance
+    mw = app.main_window
+    lv = mw.current_view
+    raise "No active layout view" if lv.nil?
+
+    layout = lv.active_cellview.layout
+    cell = lv.active_cellview.cell
+    dbu = layout.dbu
+
+    layer_m1  = layout.layer(8, 0)
+    layer_m2  = layout.layer(10, 0)
+    layer_m3  = layout.layer(30, 0)
+    layer_m4  = layout.layer(50, 0)
+    layer_tm1 = layout.layer(126, 0)
+    
+    layer_v1  = layout.layer(19, 0)
+    layer_v2  = layout.layer(29, 0)
+    layer_v3  = layout.layer(49, 0)
+    layer_tv1 = layout.layer(125, 0)
+    
+    min_mn_area = 0.144
+    min_tm_size = 1.64
+
+    puts "Extracting geometry..."
+    m1_reg  = get_labeled_region(cell, layout, 8, label_name)
+    m1_nl_reg = get_layer_region(cell, layer_m1)
+    m2_reg  = get_layer_region(cell, layer_m2)
+    m3_reg  = get_layer_region(cell, layer_m3)
+    m4_reg  = get_layer_region(cell, layer_m4)
+    tm1_reg = get_layer_region(cell, layer_tm1)
+    tv1_reg = get_layer_region(cell, layer_tv1)
+
+    tm1_labeled_reg = get_labeled_region(cell, layout, 126, label_name)
+    m4_labeled_reg = RBA::Region.new
+
+    # Via-Aware Geometric Net Extraction
+    loop do
+      prev_count = tm1_labeled_reg.count + m4_labeled_reg.count
+
+      valid_vias_on_tm1 = tv1_reg.interacting(tm1_labeled_reg)
+      m4_labeled_reg = m4_labeled_reg | m4_reg.interacting(valid_vias_on_tm1)
+      
+      valid_vias_on_m4 = tv1_reg.interacting(m4_labeled_reg)
+      tm1_labeled_reg = tm1_labeled_reg | tm1_reg.interacting(valid_vias_on_m4)
+
+      break if (tm1_labeled_reg.count + m4_labeled_reg.count) == prev_count
+    end
+
+    # Boolean Logic
+    obstacles = (m2_reg | m3_reg | m4_reg | tv1_reg)
+    m4_obstacles = (m2_reg | m3_reg)
+    
+    spacing_dbu = (0.21 / dbu).to_i # MetN Space
+    spacing_dbu_tm1 = (1.64 / dbu).to_i # TM1 Space
+
+    raw_intersections = (m1_reg &amp; tm1_labeled_reg) - obstacles.sized(spacing_dbu_tm1)
+    m4_intersections = (m1_reg &amp; m4_labeled_reg) - m4_obstacles.sized(spacing_dbu)
+
+    unconnected_intersections = raw_intersections.decompose_trapezoids_to_region
+    m4_unconnected_intersections = m4_intersections.decompose_trapezoids_to_region
+
+    puts "Found #{unconnected_intersections.count} valid TM1 intersections."
+
+    # Dynamic PCell Setup - Find which library currently contains the PCell
+    lib = nil
+    via_id = 0
+    RBA::Library.library_ids.each do |id|
+      l = RBA::Library.library_by_id(id)
+      next if l.nil? || !l.name.end_with?("custom_lib")
+    
+      pid = l.layout.pcell_id(PCELL_NAME)
+      unless pid.nil?
+        lib = l
+        via_id = pid
+        break
+      end
+    end
+    raise "PCell '#{PCELL_NAME}' not found in any loaded library" if lib.nil?
+
+    layout.start_changes
+    mw.manager.transaction("Auto Insert Via Stacks")
+    
+    vias_cell_name = "auto_vias_#{label_name}"
+    if layout.has_cell?(vias_cell_name)
+      vias_cell = layout.cell(vias_cell_name)
+    else
+      vias_cell = layout.create_cell(vias_cell_name)
+      # Instantiate the new vias cell into your active top cell at origin (0,0)
+      cell.insert(RBA::CellInstArray.new(vias_cell.cell_index, RBA::Trans.new))
+    end
+
+    placed_vias_tracker = RBA::Region.new
+
+    [unconnected_intersections, m4_unconnected_intersections].each_with_index do |intersections, index|
+      all_arms = m1_reg
+      corner_margin_dbu = (0.24 / dbu).to_i
+      
+      # Use the exact DRC rules for the top layer being evaluated
+      # Index 0 = TM1 (1.64um), Index 1 = M4 (0.21um)
+      drc_keepout_um = index == 0 ? 1.64 : 0.21
+      keepout_margin_dbu = (drc_keepout_um / dbu).to_i 
+
+      intersections.each do |poly|
+        current_poly_reg = RBA::Region.new(poly)
+        new_intersections = m1_nl_reg - (intersections.interacting(current_poly_reg)) - current_poly_reg
+        new_intersections_keepout = (new_intersections.sized(keepout_margin_dbu)).interacting(current_poly_reg)
+        current_poly_reg = current_poly_reg - new_intersections_keepout
+        
+        # 1. Proactive Keepout: Chop away ANY area claimed by the DRC spacing of previously placed vias
+        # If this parallel piece is completely swallowed by the keepout of a previous via, it becomes empty.
+        available_reg = current_poly_reg - placed_vias_tracker
+        next if available_reg.is_empty? or available_reg.bbox.width &lt; 0.21/dbu or available_reg.bbox.height &lt; 0.21/dbu
+
+        # 2. Corner Keepout: Chop away inner corners to prevent L-shape DRCs
+        other_arms = all_arms - current_poly_reg
+        keepout_from_others = other_arms.sized(corner_margin_dbu)
+        safe_placement_reg = available_reg - keepout_from_others
+        
+        next if safe_placement_reg.is_empty?
+        
+        # Decompose the remaining safe region into distinct rectangles
+        safe_pieces = safe_placement_reg.decompose_trapezoids_to_region
+        safe_polys = []
+        safe_pieces.each { |p| safe_polys &lt;&lt; p }
+        safe_polys.sort_by! { |p| -p.area }
+        
+        safe_polys.each do |safe_poly|
+          safe_poly_reg = RBA::Region.new(safe_poly)
+          
+          # 3. Active sub-loop tracker check: Did a via placed earlier in THIS specific loop eat this area?
+          next if safe_poly_reg.interacting(placed_vias_tracker).area &gt; 0
+
+          
+          bbox = safe_poly.bbox
+          offset = index == 0 ? 0.7 : 0.5
+          offset = 0
+          width_um = self.fix_grid(bbox.width * dbu - offset, 0.005)
+          height_um = self.fix_grid(bbox.height * dbu - offset, 0.005)
+          
+          next if width_um &lt; 0.1 or height_um &lt; 0.1
+          
+          if index == 0
+            width_um = [width_um, min_tm_size].max
+            height_um = [height_um, min_tm_size].max
+          end
+
+          # Fix minimum area limits
+          if (width_um * height_um) &gt; 0 &amp;&amp; (width_um * height_um) &lt; min_mn_area
+            if width_um &lt; height_um
+              width_um = self.fix_grid(min_mn_area / height_um, 0.005)
+            else
+              height_um = self.fix_grid(min_mn_area / width_um, 0.005)
+            end
+          end
+
+          next if width_um &lt; 0.9 &amp;&amp; height_um &lt; 0.9
+
+          center_x = self.fix_grid(bbox.center.x, 5)
+          center_y = self.fix_grid(bbox.center.y, 5)
+
+          pcell_params = {
+            "b_layer"         =&gt; self.encode_pcell_string("Metal1"), 
+            "t_layer"         =&gt; self.encode_pcell_string(index == 0 ? "TopMetal1" : "Metal4"),
+            "vn_columns"      =&gt; self.encode_pcell_string("0"),
+            "vn_rows"         =&gt; self.encode_pcell_string("0"),
+            "use_array_size"  =&gt; self.encode_pcell_string("True"),
+            "vn_total_width"  =&gt; self.encode_pcell_string("#{width_um}u"),
+            "vn_total_height" =&gt; self.encode_pcell_string("#{height_um}u")
+          }
+          puts pcell_params
+
+          pcell_idx = layout.add_pcell_variant(lib, via_id, pcell_params)
+          trans = RBA::Trans.new(center_x, center_y)
+          vias_cell.insert(RBA::CellInstArray.new(pcell_idx, trans))
+          
+          # 4. Sized DRC Tracker Update: Calculate tracker keepout box using the FINAL INFLATED SIZE
+          actual_w_dbu = (width_um / dbu).to_i
+          actual_h_dbu = (height_um / dbu).to_i
+          
+          actual_via_box = RBA::Box.new(
+            center_x - (actual_w_dbu / 2), 
+            center_y - (actual_h_dbu / 2), 
+            center_x + (actual_w_dbu / 2), 
+            center_y + (actual_h_dbu / 2)
+          )
+
+          # Expand the actual bounding box by the exact DRC rule (1.64 for TM1, 0.21 for M4)
+          keepout_box = actual_via_box.enlarged(keepout_margin_dbu)
+          placed_vias_tracker.insert(keepout_box)
+          placed_vias_tracker.merge 
+        end
+      end
+    end
+
+    mw.manager.commit
+    layout.end_changes
+    
+    lv.add_missing_layers
+    lv.update_content
+    puts "Via stack insertion complete."
+  end
+  
+  def self.get_all_tm1_labels(cell, layout)
+    labels = []
+    tm1_layer_infos = layout.layer_infos.select { |li| li.layer == 126 }
+
+    tm1_layer_infos.each do |li|
+      layer_idx = layout.layer(li)
+      iter = cell.begin_shapes_rec(layer_idx)
+      while !iter.at_end?
+        labels &lt;&lt; iter.shape.text.string if iter.shape.is_text?
+        iter.next
+      end
+    end
+    
+    labels.uniq.sort
+  end
+
+  def self.main
+    app = RBA::Application.instance
+    mw = app.main_window
+    lv = mw.current_view
+    raise "No active layout view" if lv.nil?
+
+    layout = lv.active_cellview.layout
+    cell = lv.active_cellview.cell
+
+    available_labels = get_all_tm1_labels(cell, layout)
+
+    if available_labels.empty?
+      RBA::QMessageBox.warning(mw, "No Labels Found", "No text labels were found on the TopMetal1 layer (126).")
+      return
+    end
+
+    dialog = RBA::QDialog.new(mw)
+    dialog.windowTitle = "Auto Via Inserter"
+    dialog.resize(300, 120)
+
+    main_layout = RBA::QVBoxLayout.new(dialog)
+    main_layout.addWidget(RBA::QLabel.new("Select the target label for TopMetal1:", dialog))
+
+    combo_box = RBA::QComboBox.new(dialog)
+    combo_box.addItems(available_labels)
+    main_layout.addWidget(combo_box)
+
+    button_box = RBA::QDialogButtonBox.new(dialog)
+    button_box.setStandardButtons(RBA::QDialogButtonBox::Ok | RBA::QDialogButtonBox::Cancel)
+    main_layout.addWidget(button_box)
+
+    button_box.accepted { dialog.accept }
+    button_box.rejected { dialog.reject }
+
+    if dialog.exec == 1 
+      run_insertion(combo_box.currentText)
+    else
+      puts "Via insertion canceled by user."
+    end
+  end
+end
+
+ViaAutoInserter.main
+
+layout_view = RBA::Application.instance.main_window.current_view
+layout_view.add_missing_layers
+layout_view.update_content</text>
+</klayout-macro>

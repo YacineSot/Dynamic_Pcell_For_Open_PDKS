@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="utf-8"?>
+<klayout-macro>
+ <description>Export PNG</description>
+ <version/>
+ <category/>
+ <prolog/>
+ <epilog/>
+ <doc/>
+ <autorun>false</autorun>
+ <autorun-early>false</autorun-early>
+ <priority>0</priority>
+ <shortcut/>
+ <show-in-menu>true</show-in-menu>
+ <group-name/>
+ <menu-path>yacine_menu&gt;end("Y_Macros").end</menu-path>
+ <interpreter>ruby</interpreter>
+ <dsl-interpreter-name/>
+ <text>module ImageExporterMacro
+ 
+  include RBA
+
+  # Export current view as high-resolution PNG
+  def self.export_high_res_png(dpi = 600)
+    lv = RBA::LayoutView::current 
+    lv || raise("No view opened")
+    
+    out = RBA::FileDialog::ask_save_file_name(
+      "Save PNG Image", 
+      ".", 
+      "PNG files (*.png);;All files (*)"
+    )
+    return unless out
+    
+    # Get current view dimensions in pixels
+    view_width = lv.viewport_width
+    view_height = lv.viewport_height
+    
+    # Calculate pixel dimensions at target DPI
+    # KLayout uses microns, standard screen is 96 DPI
+    scale = dpi.to_f / 96.0
+    width_px = (view_width * scale).to_i
+    height_px = (view_height * scale).to_i
+    
+    puts "Exporting at #{dpi} DPI (resolution: #{width_px} x #{height_px})"
+    
+    # Create high-resolution image
+    # Render the view to image
+    lv.save_image(out, width_px, height_px)    
+    puts "Exported to: #{out}"
+    puts "File size: #{File.size(out) / 1024 / 1024} MB"
+  end
+  
+  # Export specific area with high DPI
+  def self.export_area_high_res(dpi = 300)
+    lv = RBA::LayoutView::current 
+    lv || raise("No view opened")
+    
+    cv = RBA::CellView::active 
+    cv || raise("No layout loaded")
+    ly = cv.layout
+    cell = cv.cell
+    
+    # Get cell bounding box in microns
+    bbox = cell.bbox
+    width_um = bbox.width * ly.dbu
+    height_um = bbox.height * ly.dbu
+    
+    # Calculate pixel size at target DPI
+    # DPI = dots per inch, 1 inch = 25.4 mm = 25400 microns
+    pixels_per_um = dpi.to_f / 96.0
+    width_px = (width_um * pixels_per_um).to_i
+    height_px = (height_um * pixels_per_um).to_i
+    
+    # Limit maximum size to avoid memory issues
+    max_pixels = 20000  # 20k pixels max dimension
+    if width_px &gt; max_pixels || height_px &gt; max_pixels
+      scale = max_pixels.to_f / [width_px, height_px].max
+      width_px = (width_px * scale).to_i
+      height_px = (height_px * scale).to_i
+      puts "Warning: Image too large, scaled to #{width_px} x #{height_px}"
+    end
+    
+    out = RBA::FileDialog::ask_save_file_name(
+      "Save PNG Image", 
+      ".", 
+      "PNG files (*.png);;JPEG files (*.jpg);;All files (*)"
+    )
+    return unless out
+    
+    puts "Exporting #{width_um/1000}mm x #{height_um/1000}mm area at #{dpi} DPI"
+    puts "Resolution: #{width_px} x #{height_px} pixels"
+    
+    # Create high-resolution image
+    #image = RBA::Image.new(width_px, height_px)
+    #image.fill(0xFFFFFFFF)  # White background
+    
+    # Set up transformation to fit entire cell
+    #trans = RBA::ICplxTrans::new(width_px, height_px, bbox, true)
+    
+    # Render with transformation
+    image = lv.save_image_with_options(out,width_px, height_px)
+    
+    # Save PNG
+    #image.save(out)
+    
+    file_size_mb = File.size(out) / 1024.0 / 1024.0
+    puts "Exported to: #{out}"
+    puts "File size: #{'%.2f' % file_size_mb} MB"
+  end
+  
+  # Export with layer visibility control
+  def self.export_visible_layers_only(dpi = 300)
+    lv = RBA::LayoutView::current 
+    lv || raise("No view opened")
+    
+    # Temporarily hide all layers, then show only selected
+    # This exports exactly what you see on screen
+    
+    out = RBA::FileDialog::ask_save_file_name(
+      "Save PNG Image", 
+      ".", 
+      "PNG files (*.png);;JPEG files (*.jpg);;All files (*)"
+    )
+    return unless out
+    
+    view_width = lv.viewport.width
+    view_height = lv.viewport.height
+    
+    scale = dpi.to_f / 96.0
+    width_px = (view_width * scale).to_i
+    height_px = (view_height * scale).to_i
+    
+    puts "Exporting current view at #{dpi} DPI"
+    puts "Visible layers:"
+    
+    # List visible layers
+    li = lv.begin_layers
+    visible_count = 0
+    while !li.at_end?
+      if li.current.visible?
+        puts "  - #{li.current.name}"
+        visible_count += 1
+      end
+      li.next
+    end
+    puts "Total visible layers: #{visible_count}"
+    
+    image = RBA::Image.new(width_px, height_px)
+    image.fill(0xFFFFFFFF)
+    lv.render_image(image)
+    image.write_png(out)
+    
+    puts "Exported to: #{out}"
+  end
+  
+  # Batch export multiple views
+  def self.export_multiple_resolutions
+    lv = RBA::LayoutView::current 
+    lv || raise("No view opened")
+    
+    base_name = RBA::FileDialog::ask_save_file_name(
+      "Base filename for exports", 
+      ".", 
+      "PNG files (*.png);;JPEG files (*.jpg);;All files (*)"
+    )
+    return unless base_name
+    
+    # Remove extension if present
+    base_name = base_name.sub(/\.png$/i, '')
+    
+    [150, 300, 600].each do |dpi|
+      filename = "#{base_name}_#{dpi}dpi.png"
+      puts "Exporting #{dpi} DPI..."
+      
+      view_width = lv.viewport.width
+      view_height = lv.viewport.height
+      scale = dpi.to_f / 96.0
+      width_px = (view_width * scale).to_i
+      height_px = (view_height * scale).to_i
+      
+      image = RBA::Image.new(width_px, height_px)
+      image.fill(0xFFFFFFFF)
+      lv.render_image(image)
+      image.write_png(filename)
+      
+      file_size = File.size(filename) / 1024.0 / 1024.0
+      puts "  #{filename} - #{'%.2f' % file_size} MB"
+    end
+  end
+
+end
+
+
+# Quick export (uncomment to run)
+#ImageExporterMacro.export_high_res_png(300)
+ImageExporterMacro.export_area_high_res(12000)
+</text>
+</klayout-macro>

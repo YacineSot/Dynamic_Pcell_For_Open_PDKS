@@ -45,9 +45,9 @@ class power_grid(DeviceBase, ihp_base_definitions):
     
     def genDeviceLayout(self):
         ## calculating the required metal spacing:
-        full_space_w = self.w - self.n_cols*self.t_metal_width
-        full_space_h = self.l - self.n_rows*self.b_metal_width
-        
+        full_space_w = self.fix_grid(self.w - self.n_cols*self.t_metal_width)
+        full_space_h = self.fix_grid(self.l - self.n_rows*self.b_metal_width)
+
         t_metal_spacing = full_space_w / (self.n_cols - 1)
         b_metal_spacing = full_space_h / (self.n_rows - 1)
         min_required_spacing = (self.n_cols - 1) * self.min_spacing
@@ -70,7 +70,7 @@ class power_grid(DeviceBase, ihp_base_definitions):
         bottom_metal_net2 = []
         ## Create the top metal grid
         for i in range(self.n_cols):
-            x = i * (self.t_metal_width + t_metal_spacing)
+            x = self.fix_grid(i * (self.t_metal_width + t_metal_spacing))
             box = Box(x, 0, x + self.t_metal_width, self.l)
             self.draw_rect(top_metal_layer, box)
             if i % 2 == 0:
@@ -79,7 +79,7 @@ class power_grid(DeviceBase, ihp_base_definitions):
                 top_metal_net2.append(box)
         
         for i in range(self.n_rows):
-            y = i * (self.b_metal_width + b_metal_spacing)
+            y = self.fix_grid(i * (self.b_metal_width + b_metal_spacing))
             box = Box(0, y, self.w, y + self.b_metal_width)
             self.draw_rect(bottom_metal_layer, box)
             if i % 2 == 0:

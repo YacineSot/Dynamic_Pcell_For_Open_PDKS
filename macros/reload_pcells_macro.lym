@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<klayout-macro>
+ <description>Reload PCells</description>
+ <version>1.0</version>
+ <category>pymacros</category>
+ <prolog/>
+ <epilog/>
+ <doc/>
+ <autorun>false</autorun>
+ <autorun-early>false</autorun-early>
+ <priority>0</priority>
+ <shortcut/>
+ <show-in-menu>true</show-in-menu>
+ <group-name/>
+ <menu-path>yacine_menu&gt;end("Y_Macros").end</menu-path>
+ <interpreter>python</interpreter>
+ <dsl-interpreter-name/>
+ <text>
+# Enter your Python code here
+import pya
+import sys
+import importlib
+
+
+
+
+
+
+
+for module in list(sys.modules.keys()):
+    if '_pycell_lib' in module or '_code' in module or 'cni' in module or 'cells' in module or 'fet' in module or 'mirror' in module or 'via'in module:
+        del sys.modules[module]
+
+lib_names = pya.Library.library_names()
+
+for lib_name in lib_names:
+  if 'SG13' in lib_name and pya.Library.library_by_name(lib_name): pya.Library.library_by_name(lib_name).destroy()
+
+if pya.Library.library_by_name("skywater130"):
+  pya.Library.library_by_name("skywater130").destroy()
+
+
+
+if importlib.util.find_spec("sg13g2_pycell_lib"):
+  import sg13g2_pycell_lib
+  print("sg13g2 library pcells imported successfuly")
+
+elif importlib.util.find_spec("sg13cmos5l_pycell_lib"):
+  import sg13cmos5l_pycell_lib
+  print("sg13cmos5l library pcells imported successfuly")
+elif importlib.util.find_spec("cells"):
+  print("Importing cells lib for the first time...")
+  import cells
+  cells.sky130()
+</text>
+</klayout-macro>
