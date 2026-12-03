@@ -1,6 +1,6 @@
 import pya
 
-from ..dynamic_pcell_base import dynamic_pcell_base
+from ...dynamic_pcell_base import dynamic_pcell_base
 from .sky_base_definitions import sky_base_definitions
 import cProfile
 import pstats
@@ -65,6 +65,10 @@ class dynamic_pcell(dynamic_pcell_base, pya.PCellDeclarationHelper, sky_base_def
         specs('guardRingDistance_X', 0.5, 'Guard Ring Horizontal Distance')
         specs('guardRingDistance_Y', 0.5, 'Guard Ring Vertical Distance')
         specs('guardRingWidth', 0.3, 'Guard Ring Width')
+        specs('north', True, 'Include North Side')
+        specs('south', True, 'Include South Side')
+        specs('west', True, 'Include West Side')
+        specs('east', True, 'Include East Side')
         self.enable_warnings = False
     
     def parse_param_type_from_type(self, dtype):
@@ -103,6 +107,7 @@ class dynamic_pcell(dynamic_pcell_base, pya.PCellDeclarationHelper, sky_base_def
     
     def coerce_parameters_impl(self):
         self.set_devices(self.model_type)
+        self.guardRingShape = ''.join(side[0] for side in ['north', 'south', 'west', 'east'] if getattr(self, side, False))
         # This method is called to coerce parameters before the cell is created
 
     def can_create_from_shape_impl(self):

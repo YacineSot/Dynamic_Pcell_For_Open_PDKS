@@ -9,7 +9,7 @@ if macro_dir not in sys.path:
     sys.path.append(macro_dir)
 
 # 2. Use standard absolute imports (no dots!)
-from ..base_definitions import base_definitions
+from ...base_definitions import base_definitions
 from .draw_fet import draw_fet
 from .draw_guard_ring import draw_gr
 from .layers_def import *

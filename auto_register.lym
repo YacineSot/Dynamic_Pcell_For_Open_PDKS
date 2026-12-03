@@ -8,91 +8,163 @@
  <doc/>
  <autorun>true</autorun>
  <autorun-early>false</autorun-early>
- <priority>0</priority>
+ <priority>1</priority>
  <shortcut/>
  <show-in-menu>true</show-in-menu>
  <group-name/>
  <menu-path>yacine_menu&gt;end("Y_Macros").end</menu-path>
  <interpreter>python</interpreter>
  <dsl-interpreter-name/>
- <text>
-import os
+ <text>import os
 import sys
+import importlib
 import klayout.db as kdb
 
 # 1. Dynamically append the current macro directory to the Python path
 macro_dir = os.path.dirname(os.path.abspath(__file__))
 if macro_dir not in sys.path:
-    sys.path.append(macro_dir)
-cells_dir = os.path.join(macro_dir, "custom_cells", "sky130")
-if cells_dir not in sys.path:
-    sys.path.append(cells_dir)
-# 2. Module Hot-Reloading: Clear out existing loaded macro modules from sys.modules
-# This guarantees that Python fetches your latest .py file updates from the disk.
-# 2. Module Hot-Reloading: Clear out existing loaded macro modules from sys.modules
-module_targets = [
-    "dynamic_pcell", "base_definitions", "layers_def", "via_generator", 
-    "draw_guard_ring", "draw_fet", "fet", "sky_base_definitions"
-]
+    sys.path.insert(0, macro_dir)
 
-# Iterate over a copied list of keys because dict size cannot change during iteration
-for loaded_module in list(sys.modules.keys()):
-    # If the loaded module name ends with or contains any of our targets, wipe it
-    if any(loaded_module.endswith(target) or (target in loaded_module) for target in module_targets):
-        del sys.modules[loaded_module]
+# ==============================================================================
+# 2. IHP SG13 pycell4klayout-api (cni) OVERRIDE
+# ==============================================================================
+# ihp_fork_path = os.path.join(macro_dir, "custom_pcells", "ihp_sg13", "pycell4klayout-api", "source", "python")
 
-# Now import the freshly reloaded modules
-from custom_pcells.sky130.dynamic_pcell import dynamic_pcell
-from custom_pcells.sky130.fet import nfet, pfet
+# if ihp_fork_path not in sys.path:
+#     sys.path.insert(0, ihp_fork_path)
+# else:
+#     sys.path.remove(ihp_fork_path)
+#     sys.path.insert(0, ihp_fork_path)
+# ==============================================================================
 
-class CustomSkyLibrary(kdb.Library):
+# ==============================================================================
+# 3. Dynamic Module Hot-Reloading via Path Inspection
+# ==============================================================================
+# Get the absolute path to your custom_pcells directory
+target_reload_dir = os.path.abspath(os.path.join(macro_dir, "custom_pcells"))
+
+for mod_name, mod_obj in list(sys.modules.items()):
+    # 3a. Always wipe 'cni' 
+    if "local_cni" in mod_name or 'custom_pcells' in mod_name:
+        del sys.modules[mod_name]
+        continue
+        
+    # 3b. Wipe any module that was imported from your 'custom_pcells' directory
+    mod_file = getattr(mod_obj, '__file__', None)
+    if mod_file:
+        if os.path.abspath(mod_file).startswith(target_reload_dir):
+            del sys.modules[mod_name]
+# ==============================================================================
+
+# 4. Define the PDKs and the PCells you want to register for each
+PDK_CONFIG = {
+    "sky130": [
+        ("dynamic_pcell", "dynamic_pcell", "dynamic_pcell"),
+        ("fet", "nfet", "nfet"),
+        ("fet", "pfet", "pfet")
+    ],
+    "ihp_sg13": [
+        ("dynamic_pcell_code", "dynamic_pcell", "dynamic_pcell"),
+        ("nmos_code", "nmos", "nmos"),
+        ("pmos_code", "pmos", "pmos"),
+        ("nmosHV_code", "nmosHV", "nmosHV"),
+        ("pmosHV_code", "pmosHV", "pmosHV"),
+        ("guard_ring_code", "guard_ring", "guard_ring"),
+        ("via_stack_code", "via_stack", "via_stack"),
+        ("rppd_code", "rppd", "rppd"),
+        ("rhigh_code", "rhigh", "rhigh"),
+        ("rsil_code", "rsil", "rsil"),
+        ("power_grid_code", "power_grid", "power_grid"),
+    ],
+    "gf180": [
+        ("dynamic_pcell", "dynamic_pcell", "dynamic_pcell"),
+        # Add other GF180 PCells here
+    ]
+}
+
+class CustomPDKLibrary(kdb.Library):
     """
-    The KLayout Library class that will hold the custom PCells.
+    Generic KLayout Library class that dynamically registers PCells based on PDK.
     """
-    def __init__(self):
-        super(CustomSkyLibrary, self).__init__()
-        self.description = "Custom Skywater130 PCells"
+    def __init__(self, pdk_name, pcell_list):
+        super(CustomPDKLibrary, self).__init__()
+        if pdk_name == "ihp_sg13":
+            import custom_pcells.ihp_sg13
+        self.description = f"Custom {pdk_name.upper()} PCells"
+        self.lib_name = f"{pdk_name}_custom_lib"
 
-        # Place your PCell classes into an array for batch registration
-        pcells_to_register = [
-            ("dynamic_pcell", dynamic_pcell()),
-            ("nfet", nfet()),
-            ("pfet", pfet())
-        ]
-
-        # Iterate through the array and register each PCell to this library
-        for name, pcell_instance in pcells_to_register:
+        for mod_name, cls_name, pcell_name in pcell_list:
+            # try:
+            full_module = f"custom_pcells.{pdk_name}.cells_lib.{mod_name}"
+            module = importlib.import_module(full_module)
+            pcell_class = getattr(module, cls_name)
+            
+            pcell_instance = pcell_class()
             if pcell_instance is not None:
-                self.layout().register_pcell(name, pcell_instance)
+                if pdk_name == "ihp_sg13":
+                    from custom_pcells.ihp_sg13.local_cni.dlo import PCellWrapper
+                    from custom_pcells.ihp_sg13.local_cni.tech import Tech
+                    tech = Tech.get('SG13_dev')
+                    pcell_instance = PCellWrapper(pcell_instance, tech)
+                self.layout().register_pcell(pcell_name, pcell_instance)
+            # except Exception as e:
+            #     print(f"[{pdk_name.upper()} PCell] Failed to load '{cls_name}' from '{full_module}': {e}")
 
-        # Register the library globally
-        self.register("custom_pcell")
+        self.register(self.lib_name)
 
+
+global_custom_libs = {}
 
 def autorun_init():
-    """Checks for Sky PDK, reloads existing library, and initializes PCells."""
+    """Checks for active PDKs, reloads libraries, and initializes PCells."""
     tech_names = kdb.Technology.technology_names()
-    is_sky_active = any("sky" in tech.lower() for tech in tech_names)
+    active_techs = [tech.lower() for tech in tech_names]
+    
+    custom_pcells_dir = os.path.join(macro_dir, "custom_pcells")
 
-    if is_sky_active:
-        lib_name = "custom_pcell"
-        
-        # 3. Check if the library is already registered in the KLayout engine
-        existing_lib = kdb.Library.library_by_name(lib_name)
-        if existing_lib:
-            print(f"[Custom PCell] Library '{lib_name}' already exists. Unregistering for reload...")
-            # Properly destroy and unregister the library from the KLayout engine
-            existing_lib.delete()
+    for pdk, pcell_list in PDK_CONFIG.items():
+        # --- NEW DETECTION LOGIC ---
+        if pdk == "ihp_sg13":
+            # "sg13" will trigger for both "sg13cmos5l" and "sg13g2"
+            search_strings = ["sg13"]
+        else:
+            search_strings = [pdk, pdk.replace("_", "-")]
             
-        # 4. Instantiate and register the new library globally
-        # (We assign it to a global variable to prevent Python garbage collection from destroying it)
-        global custom_sky_lib_instance
-        custom_sky_lib_instance = CustomSkyLibrary()
-        print(f"[Custom PCell] '{lib_name}' library successfully loaded and registered.")
-        
-    else:
-        print("[Custom PCell] Sky PDK not found in active technologies. Skipping library registration.")
+        # Check if any active tech contains any of our search strings
+        is_active = any(s in tech for tech in active_techs for s in search_strings)
+        # ---------------------------
 
-# Execute the autorun routine
+        if is_active:
+            # --- DEVELOPMENT CHECK: Folder status ---
+            pdk_folder_path = os.path.join(custom_pcells_dir, pdk)
+            
+            if not os.path.exists(pdk_folder_path):
+                print(f"[Custom PCell] {pdk.upper()} folder not found. Skipping.")
+                continue
+                
+            folder_contents = os.listdir(pdk_folder_path)
+            
+            if len(folder_contents) == 0:
+                print(f"[Custom PCell] {pdk.upper()} folder is empty. Skipping.")
+                continue
+                
+            if "TBD" in folder_contents:
+                print(f"[Custom PCell] {pdk.upper()} is marked with 'TBD'. Skipping load.")
+                continue
+            # ----------------------------------------
+            
+            lib_name = f"{pdk}_custom_lib"
+            
+            existing_lib = kdb.Library.library_by_name(lib_name)
+            if existing_lib:
+                print(f"[Custom PCell] '{lib_name}' already exists. Unregistering for reload...")
+                existing_lib.delete()
+                
+            global_custom_libs[pdk] = CustomPDKLibrary(pdk, pcell_list)
+            print(f"[Custom PCell] '{lib_name}' library successfully loaded and registered.")
+            
+        else:
+            print(f"[Custom PCell] {pdk.upper()} PDK not found in active technologies. Skipping.")
+
 autorun_init()</text>
 </klayout-macro>

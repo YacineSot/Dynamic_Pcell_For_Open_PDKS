@@ -97,17 +97,8 @@ The PCell exposes a comprehensive set of CDF parameters to fine-tune the generat
 
 ## 🚀 Installation
 
-The installation process depends on the open-source PDK you are targeting.
-
-### For SkyWater (sky130) & GlobalFoundries (gf180mcu)
 1. **Clone the repository:** Clone this dynamic PCell repository to your local machine.
 2. **Add to KLayout:** 
    * Open KLayout and open the Macro Development environment by pressing `F5`.
    * Right-click in the Macro Tree and select **Add Directory...** 
    * Select the folder you just cloned.
-
-### For IHP (sg13g2 / sg13cmos5l)
-To use the dynamic PCell generator with the IHP PDK, you need to use a modified version of the PDK.
-1. **Clone the fork:** Do not use the standard IHP open PDK repository. Instead, clone the full IHP repository directly from my fork which has the dynamic PCell integrated:
-   ```bash
-   git clone https://github.com/YacineSot/IHP-Open-PDK.git

@@ -1,6 +1,8 @@
 from collections import defaultdict
 import pya
 from .base_definitions import base_definitions
+import functools
+import operator
 
 class dynamic_pcell_base(base_definitions):
     
@@ -99,7 +101,6 @@ class dynamic_pcell_base(base_definitions):
             gate_connection = ''
             gate_connection += 'T' if dev['device'] in self.gate_connection_top_devices else ''
             gate_connection += 'B' if dev['device'] in self.gate_connection_bot_devices else ''
-            device_dimensions = self.get_mos_dimensions(w, l, dev['fingers'], 'T-B', model)
             device = self.gen_mos(
                 w, l, dev['fingers'], gate_connection, model, current_x, y_position, 
                 dev['device'], connections_dict, dev['start_diffusion']
@@ -324,9 +325,19 @@ class dynamic_pcell_base(base_definitions):
         sign = 1 if direction == 'up' else -1
         drawn_rows = []
         guard_ring_trans = None
-        
+        guard_ring_shape_h = ''.join([c for c in ['e','w'] if c in self.guardRingShape])
+        dir_map = {
+            'up': ('s', 'n'),
+            'down': ('n', 's')
+        }
+        start_char, end_char = dir_map.get(direction, ('n', 's'))
         for i, row in enumerate(formatted_pattern):
-            row_ret = self.gen_row(row, i, model, w, l, dl, y_position, 'nsew', guard_ring_type, guard_ring_trans, direction)
+            guard_ring_shape_v = 'ns'
+            if i == 0 and not start_char in self.guardRingShape:
+                guard_ring_shape_v = guard_ring_shape_v.replace(start_char, '')
+            if i == len(formatted_pattern)-1 and not end_char in self.guardRingShape:
+                guard_ring_shape_v = guard_ring_shape_v.replace(end_char, '')
+            row_ret = self.gen_row(row, i, model, w, l, dl, y_position, guard_ring_shape_h+guard_ring_shape_v, guard_ring_type, guard_ring_trans, direction)
             drawn_rows.append(row_ret)
             
             # Step position for the next row based on guard ring boundaries
@@ -342,7 +353,7 @@ class dynamic_pcell_base(base_definitions):
     
     def gen_vertical_connections(self, rows, direction='up'):
         """Routes vertical connections (Source/Drain) between adjacent rows in the array."""
-        if not self.draw_vertical_connections: return
+        #if not self.draw_vertical_connections: return
         
         for i, row in enumerate(rows):
             if i == len(rows) - 1: break
@@ -357,11 +368,11 @@ class dynamic_pcell_base(base_definitions):
                 connection_v_end = next_connection_bottom if direction == 'down' else next_connection_top
                 
                 for current_diff in ['S', 'D']:
-                    if current_diff in inst['vertical_connection'] :
-                        diff_index = 'sources' if current_diff == 'S' else 'drains'
-                        device = row['core_devices'][j]
+                    diff_index = 'sources' if current_diff == 'S' else 'drains'
+                    device = row['core_devices'][j]
+                    if current_diff in inst['vertical_connection'] and self.draw_vertical_connections:
                         net = self.get_net(inst['device'], current_diff)
-                        next_diffs = sum([
+                        next_diffs = functools.reduce(operator.iadd, [
                             (dev['sources'] if net == self.get_net(dev['name'], 'S') else []) + 
                             (dev['drains'] if net == self.get_net(dev['name'], 'D') else []) 
                             for dev in next_row
@@ -383,6 +394,14 @@ class dynamic_pcell_base(base_definitions):
                             
                             next_diff_box = pya.DBox(conn_box.left, next_connection_bottom, conn_box.right, next_connection_top)
                             self.connect_boxes(conn_box, next_diff_box, self.vertical_layers[0], self.metal_layers[0])
+                    else:
+                        for diff_box in device[diff_index]:
+                            self.connect_boxes(diff_box, diff_box, self.vertical_layers[0], self.metal_layers[0])
+                        if i == len(rows) - 2:
+                            for dev in next_row:
+                                for diff_box in dev['sources'] + dev['drains']:
+                                    self.connect_boxes(diff_box, diff_box, self.vertical_layers[0], self.metal_layers[0])
+                                    
 
     def gen_dynamic_array(self):
         """
@@ -460,11 +479,11 @@ class dynamic_pcell_base(base_definitions):
             if self.pmos_layout_pattern:
                 tap_bbox = pya.DBox(self.ntap['min_left'], self.ntap['min_bottom'], self.ntap['max_right'], self.ntap['max_top'])\
                                .enlarged(self.guardRingDistance_X, self.guardRingDistance_Y)
-                self.gen_tap(tap_bbox, nwell, 'nswe', self.guardRingWidth, nwell)
+                self.gen_tap(tap_bbox, nwell, self.guardRingShape, self.guardRingWidth, nwell)
                 
             if self.nmos_layout_pattern:
                 tap_bbox = pya.DBox(self.ptap['min_left'], self.ptap['min_bottom'], self.ptap['max_right'], self.ptap['max_top'])\
                                .enlarged(self.guardRingDistance_X, self.guardRingDistance_Y)
-                self.gen_tap(tap_bbox, 'sub', 'nswe', self.guardRingWidth, 'sub')
+                self.gen_tap(tap_bbox, 'sub', self.guardRingShape, self.guardRingWidth, 'sub')
         
         return

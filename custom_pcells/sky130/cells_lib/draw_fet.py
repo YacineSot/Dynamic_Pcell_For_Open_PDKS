@@ -162,12 +162,13 @@ def draw_fet(
         poly_x_center = poly_x + l/2
         poly_y_min, poly_y_max = -end_cap, w + end_cap
         
+        cy = get_contact_y(i, True)
+        if gate_con_pos != 'none':
+            add_rect(poly_x_center - l/2, cy, poly_x_center + l/2, cy + pc_y, poly_layer)
         if check_active(route_cfg["top"], i):
-            cy = get_contact_y(i, True)
             poly_y_max = cy + pc_y
             
             # Gate Rectangle + Via
-            add_rect(poly_x_center - pc_x/2, cy, poly_x_center + pc_x/2, cy + pc_y, poly_layer)
             via_stack(cell, x_range=(poly_x_center - pc_x/2, poly_x_center + pc_x/2), y_range=(cy, cy + pc_y), base_layer=poly_layer, metal_level=contacts_levels[1], li_enc_dir="H")
             
             if interdig:
@@ -177,12 +178,13 @@ def draw_fet(
                 via_generator(x_range=(poly_x_center - pc_x/2, poly_x_center + pc_x/2), y_range=(m1_ymax - m2_y, m1_ymax), via_enclosure=via1_enc, via_layer=via1_layer, via_size=via1_size, via_spacing=via1_spacing)
                 add_label(f"{pat[i]}", poly_x_center, m1_ymax - m2_y/2, m1_lbl)
                 
+        cy = get_contact_y(i, False)
+        if gate_con_pos != 'none':
+            add_rect(poly_x_center - l/2, cy, poly_x_center + l/2, cy + pc_y, poly_layer)
         if check_active(route_cfg["bottom"], i):
-            cy = get_contact_y(i, False)
             poly_y_min = cy
             
             # Gate Rectangle + Via
-            add_rect(poly_x_center - pc_x/2, cy, poly_x_center + pc_x/2, cy + pc_y, poly_layer)
             via_stack(cell, x_range=(poly_x_center - pc_x/2, poly_x_center + pc_x/2), y_range=(cy, cy + pc_y), base_layer=poly_layer, metal_level=contacts_levels[1], li_enc_dir="H")
             
             if interdig:
