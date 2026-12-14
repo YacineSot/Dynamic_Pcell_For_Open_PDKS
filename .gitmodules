@@ -1,0 +1,3 @@
+[submodule "custom_pcells/ihp_sg13/pycell4klayout-api"]
+	path = custom_pcells/ihp_sg13/pycell4klayout-api
+	url = https://github.com/YacineSot/pycell4klayout-api.git

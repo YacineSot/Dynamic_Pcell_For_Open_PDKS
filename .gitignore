@@ -1,0 +1,8 @@
+__py*
+*/__py*
+*/**/__py*
+.*
+*/.*
+*/**/.*
+!.gitignore
+!.gitmodules
